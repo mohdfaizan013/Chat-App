@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Real-Time Chat Application</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.1/stomp.min.js"></script>
+    <style>
+        /* Custom Styles to match the design */
+        body {
+            /* Set a background gradient similar to the image */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                    min-height: 100vh;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 20px;
+        }
+
+        .chat-card {
+                    width: 100%;
+                    max-width: 900px;
+                    background: rgba(255, 255, 255, 0.98);
+                    border-radius: 24px;
+                    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+                    overflow: hidden;
+                    backdrop-filter: blur(10px);
+        }
+
+        .gradient-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);-->
+                    color: white;
+                    padding: 30px;
+                   text-align: center;
+                    position: relative;
+        }
+
+        .chat-container {
+            height: 350px; /* Fixed height for the message area */
+            overflow-y: auto;
+            background-color: white;
+            padding: 1rem;
+        }
+
+        /* Chat bubble styles (simplified for this design) */
+        .message-bubble {
+            max-width: 75%;
+            padding: 8px 12px;
+            border-radius: 18px;
+            margin-bottom: 8px;
+            word-wrap: break-word;
+            font-size: 0.95rem;
+        }
+        .message-sender {
+            font-weight: bold;
+            display: block;
+            font-size: 0.8em;
+            margin-bottom: 2px;
+        }
+        .message-sent {
+            background-color: #e0f7fa; /* Very light blue/cyan */
+            color: #212529;
+            margin-left: auto;
+            border-bottom-right-radius: 4px;
+        }
+        .message-received {
+            background-color: #f0f4f7; /* Off-white/light gray */
+            color: #212529;
+            margin-right: auto;
+            border-bottom-left-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+<div class="container py-5">
+    <div class="card shadow-lg chat-card mx-auto">
+
+        <div class="gradient-header d-flex justify-content-between align-items-center">
+            <h4 class="mb-0 fw-light">Real-Time Chat Application</h4>
+            <span class="badge rounded-pill bg-light text-dark px-3 py-2">
+                    <i class="bi bi-circle-fill text-success me-1" style="font-size: 0.7em;"></i> 1 Online
+                </span>
+        </div>
+
+        <div id="chat" class="chat-container">
+            <div id="emptyState" class="text-center text-muted p-5">
+                <i class="bi bi-chat-dots d-block" style="font-size: 2rem;"></i>
+                <p class="mt-2">No messages yet. Start the conversation!</p>
+            </div>
+        </div>
+
+        <div class="card-footer bg-white p-4">
+            <div class="mb-3">
+                <label for="senderInput" class="form-label fw-bold">Your Name</label>
+                <input id="senderInput" type="text" class="form-control"
+                       placeholder="Enter your name..." value=""/>
+            </div>
+            <div class="mb-0">
+                <label for="messageInput" class="form-label fw-bold">Message</label>
+                <div class="input-group">
+                    <input id="messageInput" type="text" class="form-control"
+                           placeholder="Type a message..." aria-label="Message content"/>
+                    <button id="sendMessage" class="btn text-white" style="background-color: #6a11cb;" type="button">
+                        Send <i class="bi bi-send-fill"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+<script>
+    var stompClient = null;
+
+    function setConnected(connected){
+        document.getElementById('sendMessage').disabled = !connected;
+    }
+
+    function connect() {
+        var socket = new SockJS('/chat');
+        stompClient = Stomp.over(socket);
+        stompClient.connect({}, function (frame) {
+            setConnected(true);
+            console.log('Connected: ' + frame);
+            stompClient.subscribe('/topic/messages', function (message) {
+                showMessage(JSON.parse(message.body));
+            });
+        }, function(error) {
+            console.error('STOMP error:', error);
+            setConnected(false);
+        });
+    }
+
+    function showMessage(message) {
+        // Hide the empty state when the first message arrives
+        document.getElementById('emptyState').style.display = 'none';
+
+        var chat = document.getElementById('chat');
+        var messageElement = document.createElement('div');
+        var senderName = document.getElementById('senderInput').value.trim();
+
+        // Check if the message is from the current user
+        var isOwnMessage = message.sender === senderName;
+
+        // Apply bubble styling using Bootstrap's flex utilities
+        messageElement.classList.add('d-flex', 'mb-2');
+        messageElement.classList.add(isOwnMessage ? 'justify-content-end' : 'justify-content-start');
+
+        var bubbleContent = document.createElement('div');
+        bubbleContent.classList.add('message-bubble', 'shadow-sm', isOwnMessage ? 'message-sent' : 'message-received');
+
+        // Add sender name
+        var senderSpan = document.createElement('span');
+        senderSpan.classList.add('message-sender');
+        senderSpan.textContent = isOwnMessage ? 'You' : message.sender;
+
+        // Add message content
+        var contentSpan = document.createElement('span');
+        contentSpan.textContent = message.content;
+
+        bubbleContent.appendChild(senderSpan);
+        bubbleContent.appendChild(contentSpan);
+
+        messageElement.appendChild(bubbleContent);
+        chat.appendChild(messageElement);
+
+        // Auto-scroll to the bottom
+        chat.scrollTop = chat.scrollHeight;
+    }
+
+    function sendMessage() {
+        var sender = document.getElementById('senderInput').value.trim();
+        var contentInput = document.getElementById('messageInput');
+        var content = contentInput.value.trim();
+
+        if (sender === '') {
+            alert('Please enter your name.');
+            document.getElementById('senderInput').focus();
+            return;
+        }
+        if (content === '') {
+            return;
+        }
+
+        var chatMessage = {
+            sender: sender,
+            content: content
+        }
+        stompClient.send("/app/sendMessage", {}, JSON.stringify(chatMessage));
+
+        contentInput.value = '';
+        contentInput.focus();
+    }
+
+    // Event listeners
+    document.getElementById('sendMessage').addEventListener('click', sendMessage);
+
+    document.getElementById('messageInput').addEventListener('keypress', function (e) {
+        if (e.key === 'Enter') {
+            sendMessage();
+        }
+    });
+
+    // Connect on load
+    window.onload = connect;
+</script>
+</html>
+<!--</html>-->
+<!--<!DOCTYPE html>-->
+<!--<html lang="en">-->
+<!--<head>-->
+<!--    <meta charset="UTF-8">-->
+<!--    <meta name="viewport" content="width=device-width, initial-scale=1.0">-->
+<!--    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">-->
+<!--    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">-->
+<!--    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">-->
+<!--    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>-->
+<!--    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.2.0/bundles/stomp.umd.js"></script>-->
+
+<!--    <title>Real-time ChatApp</title>-->
+<!--    <style>-->
+<!--        * {-->
+<!--            margin: 0;-->
+<!--            padding: 0;-->
+<!--            box-sizing: border-box;-->
+<!--        }-->
+
+<!--        body {-->
+<!--            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;-->
+<!--            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);-->
+<!--            min-height: 100vh;-->
+<!--            display: flex;-->
+<!--            align-items: center;-->
+<!--            justify-content: center;-->
+<!--            padding: 20px;-->
+<!--        }-->
+
+<!--        .chat-container {-->
+<!--            width: 100%;-->
+<!--            max-width: 900px;-->
+<!--            background: rgba(255, 255, 255, 0.98);-->
+<!--            border-radius: 24px;-->
+<!--            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);-->
+<!--            overflow: hidden;-->
+<!--            backdrop-filter: blur(10px);-->
+<!--        }-->
+
+<!--        .chat-header {-->
+<!--            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);-->
+<!--            color: white;-->
+<!--            padding: 30px;-->
+<!--            text-align: center;-->
+<!--            position: relative;-->
+<!--        }-->
+
+<!--        .chat-header h1 {-->
+<!--            font-size: 28px;-->
+<!--            font-weight: 700;-->
+<!--            margin: 0;-->
+<!--            letter-spacing: -0.5px;-->
+<!--        }-->
+
+<!--        .online-users {-->
+<!--            position: absolute;-->
+<!--            top: 30px;-->
+<!--            right: 30px;-->
+<!--            display: flex;-->
+<!--            align-items: center;-->
+<!--            gap: 8px;-->
+<!--            background: rgba(255, 255, 255, 0.2);-->
+<!--            padding: 8px 16px;-->
+<!--            border-radius: 20px;-->
+<!--            font-size: 14px;-->
+<!--        }-->
+
+<!--        .online-dot {-->
+<!--            width: 8px;-->
+<!--            height: 8px;-->
+<!--            background: #10b981;-->
+<!--            border-radius: 50%;-->
+<!--            animation: pulse 2s infinite;-->
+<!--        }-->
+
+<!--        @keyframes pulse {-->
+<!--            0%, 100% { opacity: 1; }-->
+<!--            50% { opacity: 0.5; }-->
+<!--        }-->
+
+<!--        .chat-body {-->
+<!--            padding: 30px;-->
+<!--        }-->
+
+<!--        .messages-container {-->
+<!--            background: #f8f9fa;-->
+<!--            border-radius: 16px;-->
+<!--            padding: 25px;-->
+<!--            height: 450px;-->
+<!--            overflow-y: auto;-->
+<!--            margin-bottom: 25px;-->
+<!--            border: 1px solid #e9ecef;-->
+<!--            position: relative;-->
+<!--        }-->
+
+<!--        .messages-container::-webkit-scrollbar {-->
+<!--            width: 8px;-->
+<!--        }-->
+
+<!--        .messages-container::-webkit-scrollbar-track {-->
+<!--            background: #f1f1f1;-->
+<!--            border-radius: 10px;-->
+<!--        }-->
+
+<!--        .messages-container::-webkit-scrollbar-thumb {-->
+<!--            background: #667eea;-->
+<!--            border-radius: 10px;-->
+<!--        }-->
+
+<!--        .empty-state {-->
+<!--            display: flex;-->
+<!--            flex-direction: column;-->
+<!--            align-items: center;-->
+<!--            justify-content: center;-->
+<!--            height: 100%;-->
+<!--            color: #6c757d;-->
+<!--        }-->
+
+<!--        .empty-state i {-->
+<!--            font-size: 64px;-->
+<!--            margin-bottom: 16px;-->
+<!--            opacity: 0.3;-->
+<!--        }-->
+
+<!--        .message {-->
+<!--            margin-bottom: 20px;-->
+<!--            animation: fadeIn 0.3s ease-in;-->
+<!--        }-->
+
+<!--        @keyframes fadeIn {-->
+<!--            from {-->
+<!--                opacity: 0;-->
+<!--                transform: translateY(10px);-->
+<!--            }-->
+<!--            to {-->
+<!--                opacity: 1;-->
+<!--                transform: translateY(0);-->
+<!--            }-->
+<!--        }-->
+
+<!--        .message-header {-->
+<!--            display: flex;-->
+<!--            align-items: center;-->
+<!--            gap: 10px;-->
+<!--            margin-bottom: 8px;-->
+<!--        }-->
+
+<!--        .message-avatar {-->
+<!--            width: 36px;-->
+<!--            height: 36px;-->
+<!--            border-radius: 50%;-->
+<!--            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);-->
+<!--            display: flex;-->
+<!--            align-items: center;-->
+<!--            justify-content: center;-->
+<!--            color: white;-->
+<!--            font-weight: 600;-->
+<!--            font-size: 14px;-->
+<!--            flex-shrink: 0;-->
+<!--        }-->
+
+<!--        .message-name {-->
+<!--            font-weight: 600;-->
+<!--            color: #495057;-->
+<!--            font-size: 14px;-->
+<!--        }-->
+
+<!--        .message-time {-->
+<!--            font-size: 12px;-->
+<!--            color: #adb5bd;-->
+<!--            margin-left: auto;-->
+<!--        }-->
+
+<!--        .message-content {-->
+<!--            background: white;-->
+<!--            padding: 14px 18px;-->
+<!--            border-radius: 12px;-->
+<!--            margin-left: 46px;-->
+<!--            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);-->
+<!--            border-left: 3px solid #667eea;-->
+<!--            word-wrap: break-word;-->
+<!--        }-->
+
+<!--        .input-section {-->
+<!--            background: white;-->
+<!--            border-radius: 16px;-->
+<!--            padding: 20px;-->
+<!--            border: 2px solid #e9ecef;-->
+<!--            transition: border-color 0.3s;-->
+<!--        }-->
+
+<!--        .input-section:focus-within {-->
+<!--            border-color: #667eea;-->
+<!--        }-->
+
+<!--        .form-label {-->
+<!--            font-weight: 600;-->
+<!--            color: #495057;-->
+<!--            margin-bottom: 10px;-->
+<!--            font-size: 14px;-->
+<!--        }-->
+
+<!--        .form-control {-->
+<!--            border: 2px solid #e9ecef;-->
+<!--            border-radius: 12px;-->
+<!--            padding: 12px 18px;-->
+<!--            font-size: 15px;-->
+<!--            transition: all 0.3s;-->
+<!--        }-->
+
+<!--        .form-control:focus {-->
+<!--            border-color: #667eea;-->
+<!--            box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.1);-->
+<!--        }-->
+
+<!--        #nameInput {-->
+<!--            margin-bottom: 15px;-->
+<!--        }-->
+
+<!--        .input-group-custom {-->
+<!--            display: flex;-->
+<!--            gap: 12px;-->
+<!--        }-->
+
+<!--        .input-group-custom input {-->
+<!--            flex: 1;-->
+<!--        }-->
+
+<!--        .btn-send {-->
+<!--            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);-->
+<!--            border: none;-->
+<!--            color: white;-->
+<!--            padding: 12px 30px;-->
+<!--            border-radius: 12px;-->
+<!--            font-weight: 600;-->
+<!--            cursor: pointer;-->
+<!--            transition: all 0.3s;-->
+<!--            display: flex;-->
+<!--            align-items: center;-->
+<!--            gap: 8px;-->
+<!--            white-space: nowrap;-->
+<!--        }-->
+
+<!--        .btn-send:hover {-->
+<!--            transform: translateY(-2px);-->
+<!--            box-shadow: 0 8px 16px rgba(102, 126, 234, 0.4);-->
+<!--        }-->
+
+<!--        .btn-send:active {-->
+<!--            transform: translateY(0);-->
+<!--        }-->
+
+<!--        .typing-indicator {-->
+<!--            display: none;-->
+<!--            padding: 10px;-->
+<!--            color: #6c757d;-->
+<!--            font-style: italic;-->
+<!--            font-size: 13px;-->
+<!--        }-->
+
+<!--        .typing-indicator.active {-->
+<!--            display: block;-->
+<!--        }-->
+
+<!--        @media (max-width: 768px) {-->
+<!--            .chat-header h1 {-->
+<!--                font-size: 22px;-->
+<!--            }-->
+
+<!--            .online-users {-->
+<!--                position: static;-->
+<!--                margin-top: 12px;-->
+<!--                justify-content: center;-->
+<!--            }-->
+
+<!--            .messages-container {-->
+<!--                height: 350px;-->
+<!--            }-->
+
+<!--            .input-group-custom {-->
+<!--                flex-direction: column;-->
+<!--            }-->
+
+<!--            .btn-send {-->
+<!--                width: 100%;-->
+<!--                justify-content: center;-->
+<!--            }-->
+<!--        }-->
+<!--    </style>-->
+<!--</head>-->
+<!--<body>-->
+<!--<div class="chat-container">-->
+<!--    <div class="chat-header">-->
+<!--        <h1>Real-Time Chat Application</h1>-->
+<!--        <div class="online-users">-->
+<!--            <div class="online-dot"></div>-->
+<!--            <span><span id="userCount">1</span> Online</span>-->
+<!--        </div>-->
+<!--    </div>-->
+
+<!--    <div class="chat-body">-->
+<!--        <div class="messages-container" id="messagesContainer">-->
+<!--            <div class="empty-state">-->
+<!--                <i class="bi bi-chat-dots"></i>-->
+<!--                <p>No messages yet. Start the conversation!</p>-->
+<!--            </div>-->
+<!--        </div>-->
+
+<!--        <div class="typing-indicator" id="typingIndicator">-->
+<!--            Someone is typing...-->
+<!--        </div>-->
+
+<!--        <div class="input-section">-->
+<!--            <div class="mb-3">-->
+<!--                <label for="nameInput" class="form-label">Your Name</label>-->
+<!--                <input type="text" class="form-control" id="nameInput" placeholder="Enter your name..." value="">-->
+<!--            </div>-->
+
+<!--            <div>-->
+<!--                <label for="messageInput" class="form-label">Message</label>-->
+<!--                <div class="input-group-custom">-->
+<!--                    <input type="text" class="form-control" id="messageInput" placeholder="Type a message...">-->
+<!--                    <button class="btn-send" onclick="sendMessage()">-->
+<!--                        <span>Send</span>-->
+<!--                        <i class="bi bi-send-fill"></i>-->
+<!--                    </button>-->
+<!--                </div>-->
+<!--            </div>-->
+<!--        </div>-->
+<!--    </div>-->
+<!--</div>-->
+
+<!--<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>-->
+<!--<script>-->
+<!--    function setConnected(connected){-->
+<!--        document.getElementById('sendMessage').disabled = !connected;-->
+<!--    }-->
+<!--    function connect() {-->
+<!--        var socket = new SockJS('/chat');-->
+<!--        stompClient = Stomp.over(socket);-->
+<!--        stompClient.connect({}, function (frame) {-->
+<!--            setConnected(true);-->
+<!--            stompClient.subscribe('/topic/messages', function (message) {-->
+<!--                showMessage(JSON.parse(message.body));-->
+<!--            });-->
+<!--        });-->
+<!--    }-->
+
+<!--    function showMessage(message) {-->
+<!--        var chat = document.getElementById('chat');-->
+<!--        var messageElement = document.createElement('div');-->
+<!--        messageElement.textContent = message.sender + ': ' + message.content;-->
+<!--        messageElement.class = "border-bottom mb-1";-->
+<!--        chat.appendChild(messageElement)-->
+<!--        chat.scrollTop = chat.scrollHeight;-->
+<!--    }-->
+
+<!--    function sendMessage() {-->
+<!--        var sender = document.getElementById('senderInput').value;-->
+<!--        var content = document.getElementById('messageInput').value;-->
+<!--        var chatMessage = {-->
+<!--            sender: sender,-->
+<!--            content: content-->
+<!--        }-->
+<!--        stompClient.send("/app/sendMessage", {}, JSON.stringify(chatMessage));-->
+<!--        document.getElementById('messageInput').value = '';-->
+<!--    }-->
+<!--    document.getElementById('sendMessage').onclick = sendMessage;-->
+<!--    window.onload = connect;-->
+<!--    // let stompClient = null;-->
+<!--    // let currentUser = '';-->
+<!--    // const colors = ['#667eea', '#764ba2', '#f093fb', '#4facfe', '#43e97b', '#fa709a'];-->
+<!--    //-->
+<!--    // function getInitials(name) {-->
+<!--    //     return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);-->
+<!--    // }-->
+<!--    //-->
+<!--    // function getColorForUser(name) {-->
+<!--    //     let hash = 0;-->
+<!--    //     for (let i = 0; i < name.length; i++) {-->
+<!--    //         hash = name.charCodeAt(i) + ((hash << 5) - hash);-->
+<!--    //     }-->
+<!--    //     return colors[Math.abs(hash) % colors.length];-->
+<!--    // }-->
+<!--    //-->
+<!--    // function getCurrentTime() {-->
+<!--    //     const now = new Date();-->
+<!--    //     return now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });-->
+<!--    // }-->
+<!--    //-->
+<!--    // function updateStatus(status, text) {-->
+<!--    //     const statusDot = document.getElementById('statusDot');-->
+<!--    //     const statusText = document.getElementById('statusText');-->
+<!--    //-->
+<!--    //     statusDot.className = `status-dot ${status}`;-->
+<!--    //     statusText.textContent = text;-->
+<!--    // }-->
+<!--    //-->
+<!--    // function connect() {-->
+<!--    //     const nameInput = document.getElementById('nameInput');-->
+<!--    //     const name = nameInput.value.trim();-->
+<!--    //-->
+<!--    //     if (!name) {-->
+<!--    //         nameInput.focus();-->
+<!--    //         nameInput.classList.add('is-invalid');-->
+<!--    //         setTimeout(() => nameInput.classList.remove('is-invalid'), 2000);-->
+<!--    //         return;-->
+<!--    //     }-->
+<!--    //-->
+<!--    //     currentUser = name;-->
+<!--    //     updateStatus('connecting', 'Connecting...');-->
+<!--    //-->
+<!--    //     // Replace with your actual WebSocket endpoint-->
+<!--    //     function connect() {-->
+<!--    //         var socket = new SockJS('/chat');-->
+<!--    //         stompClient = Stomp.over(socket);-->
+<!--    //         stompClient.connect({}, function (frame) {-->
+<!--    //             setConnected(true);-->
+<!--    //         });-->
+<!--    //     }-->
+<!--    // }-->
+<!--    //-->
+<!--    // function onConnected() {-->
+<!--    //     updateStatus('connected', 'Connected');-->
+<!--    //-->
+<!--    //     // Subscribe to the public topic-->
+<!--    //     stompClient.subscribe('/topic/public', onMessageReceived);-->
+<!--    //-->
+<!--    //     // Send join notification-->
+<!--    //     stompClient.send('/app/chat.addUser', {}, JSON.stringify({-->
+<!--    //         sender: currentUser,-->
+<!--    //         type: 'JOIN'-->
+<!--    //     }));-->
+<!--    //-->
+<!--    //     // Update UI-->
+<!--    //     document.getElementById('nameInput').disabled = true;-->
+<!--    //     document.getElementById('connectSection').style.display = 'none';-->
+<!--    //     document.getElementById('messageSection').style.display = 'block';-->
+<!--    //     document.getElementById('messageInput').focus();-->
+<!--    //-->
+<!--    //     // Clear empty state-->
+<!--    //     const messagesContainer = document.getElementById('messagesContainer');-->
+<!--    //     messagesContainer.innerHTML = '';-->
+<!--    //-->
+<!--    //     addSystemMessage(`${currentUser} joined the chat`);-->
+<!--    // }-->
+<!--    //-->
+<!--    // function onError(error) {-->
+<!--    //     console.error('Connection error:', error);-->
+<!--    //     updateStatus('disconnected', 'Connection Failed');-->
+<!--    //     alert('Could not connect to WebSocket server. Please check if the server is running!');-->
+<!--    // }-->
+<!--    //-->
+<!--    // function sendMessage() {-->
+<!--    //     const messageInput = document.getElementById('messageInput').value  ;-->
+<!--    //     const messageContent = document.getElementById('messageInput').value;-->
+<!--    //-->
+<!--    //     if (messageContent && stompClient) {-->
+<!--    //         const chatMessage = {-->
+<!--    //             sender: currentUser,-->
+<!--    //             content: messageContent,-->
+<!--    //             type: 'CHAT'-->
+<!--    //         };-->
+<!--    //-->
+<!--    //         stompClient.send('/app/chat.sendMessage', {}, JSON.stringify(chatMessage));-->
+<!--    //         messageInput.value = '';-->
+<!--    //     }-->
+<!--    // }-->
+<!--    //-->
+<!--    // function onMessageReceived(payload) {-->
+<!--    //     const message = JSON.parse(payload.body);-->
+<!--    //-->
+<!--    //     if (message.type === 'JOIN') {-->
+<!--    //         if (message.sender !== currentUser) {-->
+<!--    //             addSystemMessage(`${message.sender} joined the chat`);-->
+<!--    //         }-->
+<!--    //     } else if (message.type === 'LEAVE') {-->
+<!--    //         addSystemMessage(`${message.sender} left the chat`);-->
+<!--    //     } else if (message.type === 'CHAT') {-->
+<!--    //         addChatMessage(message.sender, message.content);-->
+<!--    //     }-->
+<!--    // }-->
+<!--    //-->
+<!--    // function addSystemMessage(text) {-->
+<!--    //     const messagesContainer = document.getElementById('messagesContainer');-->
+<!--    //     const messageDiv = document.createElement('div');-->
+<!--    //     messageDiv.className = 'system-message';-->
+<!--    //     messageDiv.textContent = text;-->
+<!--    //     messagesContainer.appendChild(messageDiv);-->
+<!--    //     messagesContainer.scrollTop = messagesContainer.scrollHeight;-->
+<!--    // }-->
+<!--    //-->
+<!--    // function addChatMessage(sender, content) {-->
+<!--    //     const messagesContainer = document.getElementById('messagesContainer');-->
+<!--    //     const messageDiv = document.createElement('div');-->
+<!--    //     messageDiv.className = 'message';-->
+<!--    //-->
+<!--    //     const initials = getInitials(sender);-->
+<!--    //     const color = getColorForUser(sender);-->
+<!--    //     const time = getCurrentTime();-->
+<!--    //-->
+<!--    //     messageDiv.innerHTML = `-->
+<!--    //             <div class="message-header">-->
+<!--    //                 <div class="message-avatar" style="background: ${color};">${initials}</div>-->
+<!--    //                 <div class="message-name">${sender}</div>-->
+<!--    //                 <div class="message-time">${time}</div>-->
+<!--    //             </div>-->
+<!--    //             <div class="message-content">${content}</div>-->
+<!--    //         `;-->
+<!--    //-->
+<!--    //     messagesContainer.appendChild(messageDiv);-->
+<!--    //     messagesContainer.scrollTop = messagesContainer.scrollHeight;-->
+<!--    // }-->
+<!--    //-->
+<!--    // function disconnect() {-->
+<!--    //     if (stompClient !== null) {-->
+<!--    //         stompClient.send('/app/chat.removeUser', {}, JSON.stringify({-->
+<!--    //             sender: currentUser,-->
+<!--    //             type: 'LEAVE'-->
+<!--    //         }));-->
+<!--    //         stompClient.disconnect();-->
+<!--    //     }-->
+<!--    //     updateStatus('disconnected', 'Disconnected');-->
+<!--    //     document.getElementById('nameInput').disabled = false;-->
+<!--    //     document.getElementById('connectSection').style.display = 'block';-->
+<!--    //     document.getElementById('messageSection').style.display = 'none';-->
+<!--    // }-->
+<!--    //-->
+<!--    // // Event listeners-->
+<!--    // document.getElementById('messageInput').addEventListener('keypress', function(e) {-->
+<!--    //     if (e.key === 'Enter') {-->
+<!--    //         sendMessage();-->
+<!--    //     }-->
+<!--    // });-->
+<!--    //-->
+<!--    // document.getElementById('nameInput').addEventListener('keypress', function(e) {-->
+<!--    //     if (e.key === 'Enter') {-->
+<!--    //         connect();-->
+<!--    //     }-->
+<!--    // });-->
+<!--    //-->
+<!--    // // Handle page unload-->
+<!--    // window.addEventListener('beforeunload', function() {-->
+<!--    //     disconnect();-->
+<!--    // });-->
+<!--</script>-->
+<!--</body>-->
+<!--</html>-->
